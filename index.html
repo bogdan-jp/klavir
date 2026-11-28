@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#14112b">
+  <title>Klavir — test slušanja</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>🎹 Klavir <span>test slušanja</span></h1>
+    <div class="controls">
+      <div class="seg" id="naming">
+        <button data-v="abc">C D E</button>
+        <button data-v="sol">Do Re Mi</button>
+        <button data-v="both">Oba</button>
+      </div>
+      <label class="sens">Osetljivost
+        <input type="range" id="sens" min="1" max="10" value="5">
+      </label>
+      <div class="meter"><div id="level"></div><div id="gateMark"></div></div>
+      <div class="logbox">
+        <button class="btn small warn" id="flagBtn" title="Aplikacija je pogrešila — sačuvaj zvuk da se vidi šta je bilo">⚠️ Ne valja</button>
+        <button class="btn small" id="exportBtn" title="Sačuvaj log za analizu">📋 Izvezi log</button>
+        <span id="logStatus" class="logstatus"></span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card now">
+      <div class="label">Čujem</div>
+      <div id="bigNote" class="big">—</div>
+      <div id="octave" class="sub">&nbsp;</div>
+      <div class="tuner"><div class="tick"></div><div id="needle"></div></div>
+      <div id="polyList" class="poly">&nbsp;</div>
+      <div id="chord" class="chord">&nbsp;</div>
+    </section>
+
+    <section class="card chroma">
+      <div class="label">12 tonova (hroma)</div>
+      <div id="chromaBars" class="bars"></div>
+    </section>
+
+    <section class="card challenge">
+      <div class="label">Izazov</div>
+      <div class="row">
+        <button class="btn" id="chNote">🎯 Nota</button>
+        <button class="btn" id="chChord">🎯 Akord</button>
+        <button class="btn ghost" id="chSkip">Preskoči</button>
+        <button class="btn ghost" id="chStop">Stop</button>
+      </div>
+      <div id="target" class="target">Izaberi izazov — aplikacija će tražiti da odsviraš notu ili akord.</div>
+      <div id="score" class="score"></div>
+    </section>
+  </main>
+
+  <div id="keyboard" class="keyboard"></div>
+
+  <div id="startOverlay" class="overlay">
+    <div class="startbox">
+      <div class="emoji">🎹👂</div>
+      <h2>Spremno za slušanje</h2>
+      <p>Uključi Casio, izaberi zvuk <b>000 Piano</b> i isključi ritam.<br>Tablet stavi na stalak za note.</p>
+      <button id="startBtn" class="btn big">Uključi mikrofon</button>
+      <p id="startErr" class="err"></p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="detector.js"></script>
+  <script src="logger.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
