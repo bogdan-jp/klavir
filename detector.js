@@ -163,6 +163,14 @@
     relSalience: 0.18,    // nota mora imati bar 18% "jačine" najjače note
     maxNotes: 6,
     harmonics: 8,
+    minProminence: 0,     // (isključeno) uzak vrh vs okolina — na pravim snimcima guši i akorde
+    promBins: 24,
+    lowHarmMidi: 55,      // ispod G3: prava nota mora imati i 2. i 3. harmonik (udarac dirke nema)
+    lowHarmMin: 0.03,
+    fundTol: 35,          // Casio je digitalno naštimovan (±5 centi); šire od toga su "senke" treperenja
+    neighborRatio: 0.5,   // nota polustepen do već prihvaćene mora biti bar upola tako jaka (inače je senka)
+    subRatio: 0.7,        // ako nota oktavu/duodecimu niže "objašnjava" bar 70% -> to je prava nota
+    weakFundRatio: 2,     // 2. harmonik > 2x osnovni => slab osnovni (mali zvučnik), harmonike trošimo potpuno
   };
 
   function analyze(buf, sr, opts = {}) {
@@ -184,9 +192,17 @@
 
     // vrhovi spektra sa paraboličnom interpolacijom (log)
     const peaks = [];
+    const neigh = new Float64Array(2 * o.promBins + 1);
     for (let k = kLo; k <= kHi; k++) {
       const v = mag[k];
       if (v < maxMag * o.peakFloor || v < mag[k - 1] || v <= mag[k + 1]) continue;
+      if (o.minProminence > 0) {
+        // medijana okoline: šum/udarac podiže celu okolinu, ton je uzak vrh
+        let cnt = 0;
+        for (let j = Math.max(1, k - o.promBins); j <= Math.min(mag.length - 1, k + o.promBins); j++) neigh[cnt++] = mag[j];
+        const arr = neigh.subarray(0, cnt).sort();
+        if (v < o.minProminence * arr[cnt >> 1]) continue;
+      }
       const a = Math.log(mag[k - 1] + 1e-12), b = Math.log(v + 1e-12), c = Math.log(mag[k + 1] + 1e-12);
       const den = a - 2 * b + c;
       const p = den !== 0 ? (0.5 * (a - c)) / den : 0;
@@ -212,8 +228,17 @@
     };
     const salienceOf = (midi) => {
       const f0 = midiToFreq(midi);
-      const fi = findPeak(f0, 45);
+      const fi = findPeak(f0, o.fundTol);
       if (fi < 0 || remaining[fi] < o.fundMin) return { s: 0, idx: [] };
+      for (const nt of notes) {
+        if (Math.abs(nt.midi - midi) === 1 && peaks[fi].mag < o.neighborRatio * nt.fund) return { s: 0, idx: [] };
+      }
+      if (midi < o.lowHarmMidi) {
+        // duboka nota: mora imati harmonike (gleda se izvorni spektar, ne "potrošeni")
+        const h2 = findPeak(2 * f0, 45), h3 = findPeak(3 * f0, 45);
+        const a2 = h2 >= 0 ? peaks[h2].mag : 0, a3 = h3 >= 0 ? peaks[h3].mag : 0;
+        if (a2 < Math.max(o.lowHarmMin, 0.5 * peaks[fi].mag) || a3 < o.lowHarmMin) return { s: 0, idx: [] };
+      }
       let s = 0;
       const idx = [];
       for (let h = 1; h <= o.harmonics; h++) {
@@ -235,11 +260,28 @@
         if (r.s > 0 && (!best || r.s > best.s)) best = { midi: m, s: r.s, idx: r.idx };
       }
       if (!best) break;
+      // prava nota je možda oktavu ili duodecimu niže (slab osnovni ton dubokih nota)
+      for (let moved = true; moved;) {
+        moved = false;
+        for (const d of [12, 19, 24]) {
+          const sub = best.midi - d;
+          if (sub < o.lowMidi || notes.some((x) => x.midi === sub)) continue;
+          // osnovni ton niže note ne sme već biti "potrošen" kao harmonik neke prihvaćene note
+          const sf = findPeak(midiToFreq(sub), o.fundTol);
+          if (sf < 0 || remaining[sf] < 0.5 * peaks[sf].mag) continue;
+          const r = salienceOf(sub);
+          if (r.s >= o.subRatio * best.s) { best = { midi: sub, s: Math.max(r.s, best.s), idx: r.idx }; moved = true; break; }
+        }
+      }
       if (it === 0) first = best.s;
       else if (best.s < first * o.relSalience) break;
-      notes.push({ midi: best.midi, salience: best.s / first });
-      // "objasnili" smo ove vrhove: osnovni ton potrošen, harmonici delimično
-      for (const [i, h] of best.idx) remaining[i] *= h === 1 ? 0 : 0.25;
+      const fIdx = best.idx.find((x) => x[1] === 1);
+      notes.push({ midi: best.midi, salience: best.s / first, fund: fIdx ? peaks[fIdx[0]].mag : 0 });
+      // "objasnili" smo ove vrhove: osnovni ton potrošen, harmonici delimično —
+      // a potpuno ako je osnovni ton slab (tada su jaki harmonici sigurno od ove note)
+      const amp = (h) => { const e = best.idx.find((x) => x[1] === h); return e ? remaining[e[0]] : 0; };
+      const weak = amp(2) > o.weakFundRatio * amp(1);
+      for (const [i, h] of best.idx) remaining[i] *= h === 1 ? 0 : weak ? 0 : 0.25;
     }
     notes.sort((a, b) => a.midi - b.midi);
     return { rms, notes, chroma, peaks, maxMag };

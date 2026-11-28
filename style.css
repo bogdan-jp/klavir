@@ -94,6 +94,8 @@ main {
 .startbox p { color: var(--muted); line-height: 1.5; }
 .err { color: var(--bad) !important; }
 
+.btn.mic { background: #1f7a45; }
+.btn.mic.off { background: #5b4bd6; }
 .logbox { display: flex; align-items: center; gap: 8px; }
 .btn.small { font-size: 14px; padding: 7px 12px; border-radius: 10px; }
 .btn.warn { background: #8a3a1c; }

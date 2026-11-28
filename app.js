@@ -83,13 +83,49 @@
   }
 
   // ---------- Audio ----------
-  let ctx, analyser, timeBuf, sr;
-  let noiseSamples = [], noiseFloor = 0.002, calibUntil = 0;
+  let ctx, analyser, timeBuf, sr, stream = null, rafId = 0, wakeLock = null;
+  let noiseSamples = [], noiseFloor = 0.002, calibUntil = 0, calibrated = false;
+  let listening = false, busy = false, pausedAt = 0;
+
+  function setMicButton() {
+    const b = $('micBtn');
+    b.textContent = listening ? '⏸ Isključi mikrofon' : '▶ Uključi mikrofon';
+    b.classList.toggle('off', !listening);
+  }
+
+  // Isključi mikrofon bez napuštanja stranice (Android ugasi i indikator mikrofona)
+  function stop() {
+    if (!listening) return;
+    listening = false;
+    cancelAnimationFrame(rafId);
+    if (stream) stream.getTracks().forEach((tr) => tr.stop());
+    if (ctx) ctx.close().catch(() => {});
+    stream = null; ctx = null;
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    pausedAt = performance.now();
+    history.length = 0; lastHeardKey = '';
+    $('bigNote').textContent = '⏸';
+    $('octave').textContent = 'Mikrofon je isključen';
+    $('polyList').textContent = ' ';
+    $('chord').textContent = ' ';
+    $('needle').style.display = 'none';
+    $('level').style.width = '0%';
+    bars.forEach((b) => (b.style.height = '0%'));
+    paintKeys(new Set(), new Set(challenge ? challenge.notes : []), goodKeys);
+    Log.add('mic_stop', {});
+    setMicButton();
+  }
+
+  async function toggleMic() {
+    if (busy) return;
+    busy = true;
+    try { listening ? stop() : await start(); } finally { busy = false; }
+  }
 
   async function start() {
     $('startErr').textContent = '';
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         // filteri za govor kvare muziku — isključujemo ih
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
@@ -111,13 +147,24 @@
         mic: track && track.getSettings ? track.getSettings() : null,
         settings: Object.assign({}, settings),
       };
-      Log.add('start', { sampleRate: sr });
-      calibUntil = performance.now() + 1500;
+      Log.add(calibrated ? 'mic_start' : 'start', { sampleRate: sr });
       $('startOverlay').classList.add('hidden');
-      $('bigNote').textContent = '🤫';
-      $('octave').textContent = 'Tišina... merim buku u sobi';
-      if ('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(() => {});
-      loop();
+      if (!calibrated) {
+        // buku merimo samo prvi put
+        calibUntil = performance.now() + 1500;
+        $('bigNote').textContent = '🤫';
+        $('octave').textContent = 'Tišina... merim buku u sobi';
+      } else {
+        calibUntil = 0;
+        $('bigNote').textContent = '—';
+        $('octave').textContent = 'Slušam!';
+        // pauza se ne računa u vreme izazova
+        if (challenge && pausedAt) challenge.startT += performance.now() - pausedAt;
+      }
+      if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then((w) => (wakeLock = w)).catch(() => {});
+      listening = true;
+      setMicButton();
+      rafId = requestAnimationFrame(loop);
     } catch (err) {
       const msg = !window.isSecureContext
         ? 'Mikrofon radi samo preko https:// adrese (ili localhost).'
@@ -139,7 +186,8 @@
   }
 
   function loop(t = 0) {
-    requestAnimationFrame(loop);
+    if (!listening) return;
+    rafId = requestAnimationFrame(loop);
     if (t - lastT < 40) return;  // ~25 analiza u sekundi
     lastT = t;
     analyser.getFloatTimeDomainData(timeBuf);
@@ -157,6 +205,7 @@
       noiseSamples.sort((a, b) => a - b);
       noiseFloor = Math.max(0.0005, noiseSamples[Math.floor(noiseSamples.length / 2)]);
       noiseSamples = [];
+      calibrated = true;
       Log.add('calibrated', { noiseFloor: +noiseFloor.toFixed(5), gate: +gate().toFixed(5) });
       $('bigNote').textContent = '—';
       $('octave').textContent = 'Spremno! Odsviraj nešto.';
@@ -264,6 +313,14 @@
     el.innerHTML = (challenge.done ? '🎉 Bravo!' : 'Odsviraj:') + '<b>' + label + '</b>';
     $('score').textContent = `Pogođeno: ${solved} / ${tries}`;
   }
+  // Pojedinačna nota: čuje se, i NAJJAČA nota je baš ona (ili njen harmonik).
+  // Senke i ostaci prethodne note ne smetaju, a pogrešna nota se i dalje hvata.
+  function singleNoteOk(n0, stable, analysis) {
+    const harmonicOf = (m) => m === n0 || [12, 19, 24].includes(m - n0);
+    if (!stable.has(n0) && !analysis.notes.some((n) => n.midi === n0)) return false;
+    const strongest = analysis.notes.reduce((a, b) => (b.salience > a.salience ? b : a), { salience: -1 });
+    return strongest.salience < 0 || harmonicOf(strongest.midi);
+  }
   function checkChallenge(stable, mono, analysis, t) {
     if (!challenge) return;
     if (challenge.done) { if (t > nextAt) newChallenge(challenge.kind); return; }
@@ -273,9 +330,7 @@
       ok = v.all;
       Log.add('frame', { id: challenge.id, heard: lastState.heard, raw: lastState.raw, verify: v.notes.map((n) => (n.ok ? 1 : 0)), rms: lastState.rms });
       if (challenge.kind === 'note') {
-        // tražena nota se čuje, a ostalo su najviše njeni harmonici (oktava, duodecima)
-        const n0 = challenge.notes[0];
-        ok = ok && stable.has(n0) && [...stable].every((m) => m === n0 || (m > n0 && ((m - n0) % 12 === 0 || m - n0 === 19)));
+        ok = ok && singleNoteOk(challenge.notes[0], stable, analysis);
       }
     }
     okFrames = ok ? okFrames + 1 : 0;
@@ -294,7 +349,11 @@
   buildKeyboard();
   buildBars();
   setupControls();
-  $('startBtn').addEventListener('click', start);
+  $('startBtn').addEventListener('click', toggleMic);
+  $('micBtn').addEventListener('click', toggleMic);
+  // kad se tablet zaključa ili pređe u drugu aplikaciju — ugasi mikrofon
+  document.addEventListener('visibilitychange', () => { if (document.hidden && listening) stop(); });
+  setMicButton();
   $('chNote').addEventListener('click', () => newChallenge('note'));
   $('chChord').addEventListener('click', () => newChallenge('chord'));
   $('chSkip').addEventListener('click', () => { if (challenge) { endChallenge('skipped'); newChallenge(challenge.kind); } });
