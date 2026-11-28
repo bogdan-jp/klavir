@@ -1,3 +1,5 @@
 # logovi sa tableta (sadrže snimke zvuka) — ne idu na GitHub
 logs/
+# tuđi aranžmani (autorska prava) — samo lokalno, u aplikaciju se uvoze na tabletu
+pesme/
 .claude/

@@ -174,9 +174,21 @@
     }
   }
 
+  // ---------- Ekrani (Pesme / Vežbe) ----------
+  let view = 'songs';
+  const frameListeners = [];
+  function showView(v) {
+    view = v;
+    document.querySelectorAll('.view').forEach((el) => el.classList.toggle('hidden', el.dataset.view !== v));
+    document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v || (v === 'player' && b.dataset.v === 'songs')));
+    document.body.dataset.view = v;
+  }
+
   // ---------- Glavna petlja ----------
   const history = [];          // poslednjih nekoliko skupova nota
   let lastT = 0, holdUntil = 0;
+  const rmsHist = [];
+  let onsetCount = 0, lastOnsetT = 0, wasRising = false, prevAnalysis = null;
   let lastHeardKey = '', lastState = { heard: [], raw: [], mono: null, rms: 0 };
 
   function gate() {
@@ -239,8 +251,31 @@
       const c = D.chordName(heard);
       Log.add('heard', Object.assign({ chord: c ? c.name + ' ' + c.inversion : null }, lastState));
     }
-    render(stable, mono, analysis, t);
-    checkChallenge(stable, mono, analysis, t);
+    // napad (pritisak dirke): zvuk naglo jači nego u prethodnim okvirima.
+    // Potreban je da se ista nota dva puta zaredom razlikuje od jedne držane.
+    // Zvuk raste kroz 2 kadra (prozor je 85 ms) — brojimo samo POČETAK porasta.
+    const minPrev = rmsHist.length ? Math.min(...rmsHist) : 0;
+    // ...ili se u spektru pojavila nova nota (brza smena nota, ukupna jačina skoro ista)
+    let newNote = false;
+    if (analysis && prevAnalysis && rms > gate() * 2.5) {
+      for (const n of analysis.notes) {
+        if (n.salience >= 0.3 && D.noteMag(analysis, n.midi) > 2.5 * D.noteMag(prevAnalysis, n.midi) + 1e-9) { newNote = true; break; }
+      }
+    }
+    prevAnalysis = analysis;
+    const rising = (rms > gate() * 2.5 && rms > 1.35 * minPrev) || newNote;
+    const onset = rising && !wasRising && t - lastOnsetT > 90;
+    wasRising = rising;
+    if (onset) { onsetCount++; lastOnsetT = t; }
+    rmsHist.push(rms);
+    if (rmsHist.length > 3) rmsHist.shift();
+
+    const frame = { t, stable, mono, analysis, rms, onset, onsetCount };
+    for (const cb of frameListeners) { try { cb(frame); } catch (e) { Log.add('error', { where: 'frame', message: e.message }); } }
+    if (view === 'practice') {
+      render(stable, mono, analysis, t);
+      checkChallenge(stable, mono, analysis, t);
+    }
   }
 
   function render(stable, mono, analysis, t) {
@@ -369,7 +404,7 @@
     toast.t = setTimeout(() => el.classList.remove('show'), 2200);
   }
   $('flagBtn').addEventListener('click', () => {
-    const target = challenge && !challenge.ended ? challenge.notes : null;
+    const target = view === 'player' && api.flagTarget ? api.flagTarget() : challenge && !challenge.ended ? challenge.notes : null;
     const clip = Log.saveClip('flag', 6, { heard: lastState.heard, target });
     Log.add('flag', Object.assign({ target, clip }, lastState));
     toast(clip ? '⚠️ Zabeleženo (sa zvukom poslednjih 6 s). Hvala!' : '⚠️ Zabeleženo.');
@@ -383,6 +418,22 @@
     $('logStatus').textContent = `${s.challenges} izazova · ${s.clips} snimaka`;
   }, 1000);
   window.addEventListener('error', (e) => Log.add('error', { message: e.message, src: e.filename, line: e.lineno }));
+
+  // ---------- Za ostale ekrane (pesme) ----------
+  const api = {
+    settings,
+    onFrame: (cb) => frameListeners.push(cb),
+    toggleMic,
+    isListening: () => listening,
+    toast,
+    showView,
+    noteName: (m) => D.noteName(m, settings.naming === 'sol' ? 'sol' : 'abc'),
+    lastState: () => lastState,
+    flagTarget: null,
+  };
+  window.KlavirApp = api;
+  document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.v)));
+  showView('songs');
   window.addEventListener('beforeunload', (e) => {
     if (!exported && Log.events.length > 20) { e.preventDefault(); e.returnValue = ''; }
   });

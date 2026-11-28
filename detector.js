@@ -302,7 +302,20 @@
     return { all: result.every((r) => r.ok), notes: result };
   }
 
-  const api = { yin, analyze, verify, chordName, noteName, octaveName, midiToFreq, freqToMidi, NAMES_ABC, NAMES_SOL };
+  // Apsolutna jačina note u spektru; za duboke note i 2. harmonik (slab osnovni ton na malom zvučniku).
+  function noteMag(analysis, m) {
+    if (!analysis) return 0;
+    const at = (f) => {
+      const t = freqToMidi(f);
+      let best = 0;
+      for (const p of analysis.peaks) if (Math.abs(p.m - t) <= 0.5 && p.mag > best) best = p.mag;
+      return best;
+    };
+    const f0 = midiToFreq(m);
+    return (m < 55 ? Math.max(at(f0), at(2 * f0)) : at(f0)) * analysis.maxMag;
+  }
+
+  const api = { yin, analyze, verify, noteMag, chordName, noteName, octaveName, midiToFreq, freqToMidi, NAMES_ABC, NAMES_SOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Detector = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

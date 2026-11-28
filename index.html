@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#14112b">
-  <title>Klavir — test slušanja</title>
+  <title>Klavir</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>🎹 Klavir <span>test slušanja</span></h1>
+    <h1>🎹 Klavir</h1>
+    <div class="seg nav" id="nav">
+      <button data-v="songs">🎵 Pesme</button>
+      <button data-v="practice">🎯 Vežbe</button>
+    </div>
     <div class="controls">
       <button class="btn small mic" id="micBtn">▶ Uključi mikrofon</button>
       <div class="seg" id="naming">
@@ -29,35 +33,95 @@
     </div>
   </header>
 
-  <main>
-    <section class="card now">
-      <div class="label">Čujem</div>
-      <div id="bigNote" class="big">—</div>
-      <div id="octave" class="sub">&nbsp;</div>
-      <div class="tuner"><div class="tick"></div><div id="needle"></div></div>
-      <div id="polyList" class="poly">&nbsp;</div>
-      <div id="chord" class="chord">&nbsp;</div>
-    </section>
+  <!-- ===== Pesme: biblioteka + podešavanje ===== -->
+  <div class="view" data-view="songs">
+    <div class="songs-wrap">
+      <section class="card lib">
+        <div class="lib-head">
+          <div class="label">Moje pesme</div>
+          <label class="btn small">📂 Uvezi pesmu
+            <input type="file" id="importInput" accept=".mid,.midi,.json,audio/midi,audio/x-midi,application/json" multiple hidden>
+          </label>
+        </div>
+        <div id="songList" class="songlist"></div>
+        <p class="hint">Uvezi MIDI fajl (.mid) ili pripremljenu pesmu (.klavir.json). Pesme ostaju sačuvane na ovom tabletu.</p>
+      </section>
 
-    <section class="card chroma">
-      <div class="label">12 tonova (hroma)</div>
-      <div id="chromaBars" class="bars"></div>
-    </section>
+      <section class="card setup">
+        <div class="label">Podešavanje</div>
+        <h2 id="setupTitle">Izaberi pesmu</h2>
+        <div id="setupInfo" class="sub">&nbsp;</div>
+        <div class="opt"><span>Ruka</span>
+          <div class="seg" id="optHands">
+            <button data-v="R">✋ Desna</button>
+            <button data-v="L">🤚 Leva</button>
+            <button data-v="B">🙌 Obe</button>
+          </div>
+        </div>
+        <div class="opt"><span>Način</span>
+          <div class="seg" id="optMode">
+            <button data-v="wait">⏳ Čekaj me</button>
+            <button data-v="rhythm">🎵 U ritmu</button>
+          </div>
+        </div>
+        <div class="opt"><span>Tempo</span>
+          <input type="range" id="optTempo" min="40" max="120" step="5" value="70">
+          <b id="optTempoVal">70%</b>
+        </div>
+        <div class="opt"><span>Deo</span><select id="optSection"></select></div>
+        <div class="opt"><span></span><label class="chk"><input type="checkbox" id="optLoop"> Ponavljaj deo</label></div>
+        <button class="btn big" id="playBtn">▶ Sviraj</button>
+      </section>
+    </div>
+  </div>
 
-    <section class="card challenge">
-      <div class="label">Izazov</div>
-      <div class="row">
-        <button class="btn" id="chNote">🎯 Nota</button>
-        <button class="btn" id="chChord">🎯 Akord</button>
-        <button class="btn ghost" id="chSkip">Preskoči</button>
-        <button class="btn ghost" id="chStop">Stop</button>
-      </div>
-      <div id="target" class="target">Izaberi izazov — aplikacija će tražiti da odsviraš notu ili akord.</div>
-      <div id="score" class="score"></div>
-    </section>
-  </main>
+  <!-- ===== Sviranje pesme ===== -->
+  <div class="view hidden" data-view="player">
+    <div class="pbar">
+      <button class="btn small ghost" id="pBack">← Nazad</button>
+      <div class="ptitle" id="pTitle"></div>
+      <div class="pprog"><div id="pProg"></div></div>
+      <div class="pinfo" id="pInfo"></div>
+      <button class="btn small" id="pPause">⏸ Pauza</button>
+      <button class="btn small ghost" id="pRestart">↺ Ispočetka</button>
+    </div>
+    <div class="pstage">
+      <canvas id="pCanvas"></canvas>
+      <div id="pResult" class="result hidden"></div>
+    </div>
+  </div>
 
-  <div id="keyboard" class="keyboard"></div>
+  <!-- ===== Vežbe (test slušanja i izazovi) ===== -->
+  <div class="view hidden" data-view="practice">
+    <main>
+      <section class="card now">
+        <div class="label">Čujem</div>
+        <div id="bigNote" class="big">—</div>
+        <div id="octave" class="sub">&nbsp;</div>
+        <div class="tuner"><div class="tick"></div><div id="needle"></div></div>
+        <div id="polyList" class="poly">&nbsp;</div>
+        <div id="chord" class="chord">&nbsp;</div>
+      </section>
+
+      <section class="card chroma">
+        <div class="label">12 tonova (hroma)</div>
+        <div id="chromaBars" class="bars"></div>
+      </section>
+
+      <section class="card challenge">
+        <div class="label">Izazov</div>
+        <div class="row">
+          <button class="btn" id="chNote">🎯 Nota</button>
+          <button class="btn" id="chChord">🎯 Akord</button>
+          <button class="btn ghost" id="chSkip">Preskoči</button>
+          <button class="btn ghost" id="chStop">Stop</button>
+        </div>
+        <div id="target" class="target">Izaberi izazov — aplikacija će tražiti da odsviraš notu ili akord.</div>
+        <div id="score" class="score"></div>
+      </section>
+    </main>
+    <div id="keyboard" class="keyboard"></div>
+  </div>
 
   <div id="startOverlay" class="overlay">
     <div class="startbox">
@@ -73,6 +137,10 @@
 
   <script src="detector.js"></script>
   <script src="logger.js"></script>
+  <script src="midi.js"></script>
+  <script src="song.js"></script>
+  <script src="songs-builtin.js"></script>
   <script src="app.js"></script>
+  <script src="songview.js"></script>
 </body>
 </html>
