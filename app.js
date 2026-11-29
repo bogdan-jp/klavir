@@ -434,6 +434,23 @@
   window.KlavirApp = api;
   document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.v)));
   showView('songs');
+
+  // ---- ceo ekran (sakriva traku browsera na tabletu) ----
+  const fsBtn = document.getElementById('fsBtn');
+  const docEl = document.documentElement;
+  const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const fsUpdate = () => { fsBtn.textContent = fsOn() ? '✕ Ceo ekran' : '⛶ Ceo ekran'; };
+  if (!(docEl.requestFullscreen || docEl.webkitRequestFullscreen)) fsBtn.style.display = 'none';
+  fsBtn.addEventListener('click', async () => {
+    try {
+      if (fsOn()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else await (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl, { navigationUI: 'hide' });
+    } catch (e) { toast('Ceo ekran nije dozvoljen u ovom browseru'); }
+  });
+  document.addEventListener('fullscreenchange', () => { fsUpdate(); window.dispatchEvent(new Event('resize')); });
+  document.addEventListener('webkitfullscreenchange', fsUpdate);
+  fsUpdate();
+
   window.addEventListener('beforeunload', (e) => {
     if (!exported && Log.events.length > 20) { e.preventDefault(); e.returnValue = ''; }
   });
