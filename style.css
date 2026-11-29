@@ -10,6 +10,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+body { height: 100dvh; }  /* tablet: visina bez trake browsera */
 body {
   background: radial-gradient(circle at 20% 0%, #2c2266 0%, var(--bg) 60%);
   color: var(--text);
@@ -105,7 +106,7 @@ body[data-view="songs"] .meter, body[data-view="player"] #naming,
 body[data-view="player"] .logstatus, body[data-view="player"] h1 { display: none; }
 body[data-view="player"] header { padding: 6px 12px; }
 
-.songs-wrap { flex: 1; display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; padding: 4px 18px 14px; min-height: 0; }
+.songs-wrap { flex: 1; display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 14px; padding: 4px 18px 14px; min-height: 0; }
 .lib-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .lib-head label.btn { cursor: pointer; }
 .songlist { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -116,14 +117,15 @@ body[data-view="player"] header { padding: 6px 12px; }
 .songitem .badge { position: absolute; right: 12px; top: 12px; font-size: 11px; color: var(--muted); border: 1px solid #4b4390; border-radius: 6px; padding: 2px 6px; }
 .songitem .del { position: absolute; right: 8px; top: 8px; background: transparent; border: 0; font-size: 18px; cursor: pointer; opacity: .7; }
 .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
-.setup h2 { margin: 6px 0 2px; font-size: 26px; }
-.setup .opt { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 10px; margin: 12px 0; }
+.setup h2 { margin: 4px 0 2px; font-size: 24px; }
+.setup-opts { flex: 1; min-height: 0; overflow-y: auto; }
+.setup .opt { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 10px; margin: 8px 0; }
 .setup .opt > span { color: var(--muted); font-size: 14px; }
 .setup .seg button { font-size: 15px; padding: 9px 12px; }
 .setup .seg button:disabled { opacity: .3; cursor: default; }
 .setup select { background: #2c2659; color: var(--text); border: 1px solid #4b4390; border-radius: 8px; padding: 8px; font-size: 15px; grid-column: 2 / 4; }
 .setup .chk { grid-column: 2 / 4; color: var(--text); font-size: 15px; }
-.setup #playBtn { margin-top: auto; width: 100%; }
+.setup #playBtn { flex-shrink: 0; width: 100%; margin-top: 8px; padding: 12px 30px; }
 .setup #playBtn:disabled { opacity: .4; }
 
 .pbar { display: flex; align-items: center; gap: 10px; padding: 4px 12px 6px; }

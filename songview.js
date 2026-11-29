@@ -175,7 +175,9 @@
 
   // ======================= Sviranje =======================
   const ONSET_LAT = 0.05;   // s: napad se primeti ~50 ms posle pritiska
-  const HIT_WIN = 0.25;     // s: koliko rano/kasno sme (u ritmu)
+  const HIT_WIN = 0.25;     // s: koliko kasno sme (u ritmu)
+  const EARLY_WIN = 0.12;   // s: koliko pre nego što nota dodirne dirke sme da se pritisne
+  const WAIT_EARLY = 0.08;  // s: isto za "čekaj me" (nota mora da dođe do dirki)
   const PERFECT = 0.11;     // s
   let P = null, raf = 0, lastFrame = null;
 
@@ -205,9 +207,9 @@
       pos: fromBeat - bpb,              // jedan takt odbrojavanja
       state: 'playing', paused: false, lastT: performance.now(),
       consumed: lastFrame ? lastFrame.onsetCount : 0, onsetAge: -1, onsetPos: 0, okFrames: 0,
-      stats: { perfect: 0, good: 0, hit: 0, miss: 0, wrong: 0, firstTry: 0, streak: 0, best: 0 },
+      stats: { perfect: 0, good: 0, hit: 0, miss: 0, wrong: 0, early: 0, firstTry: 0, streak: 0, best: 0 },
       bars: {}, flashes: [], msg: null, lastClipAt: 0,
-      win: {}, startedAt: Date.now(),
+      win: fixedWindow(notes), startedAt: Date.now(),
     };
     $('pTitle').textContent = song.title + (song.version ? ' — ' + song.version : '');
     $('pResult').classList.add('hidden');
@@ -236,8 +238,19 @@
   const groupOk = (a, g) => {
     if (!a || !D.verify(a, g.midis).all) return false;
     const prev = g.i > 0 ? P.groups[g.i - 1].midis : [];
-    return g.midis.every((m) => isNew(a, m, prev.includes(m)));
+    // posle preranog pritiska ista nota još zvoni -> dovoljan i manji porast
+    return g.midis.every((m) => isNew(a, m, g.early || prev.includes(m)));
   };
+  // pritisak pre nego što je nota stigla do dirki: ne računa se
+  function early(g) {
+    P.consumed++;
+    P.onsetAge = -1; P.okFrames = 0;
+    if (g) g.early = (g.early || 0) + 1;
+    P.stats.early++;
+    if (g) barStat(g.bar).early = (barStat(g.bar).early || 0) + 1;
+    say('Rano — sačekaj da nota dođe do dirke', COL.heard, 900);
+    Log.add('song_early', { g: g ? g.i : null, pos: +P.pos.toFixed(2), onsetPos: +P.onsetPos.toFixed(2), t: g ? g.t : null });
+  }
 
   function accept(g, rating) {
     g.state = 1;
@@ -246,7 +259,7 @@
     P.onsetAge = -1; P.okFrames = 0;
     const st = P.stats;
     st.hit++; st.streak++; st.best = Math.max(st.best, st.streak);
-    if (P.mode === 'wait') { if (!g.wrong) st.firstTry++; }
+    if (P.mode === 'wait') { if (!g.wrong && !g.early) st.firstTry++; }
     else if (rating === 'perfect') { st.perfect++; say('Savršeno', COL.good, 500); }
     else { st.good++; say('Dobro', '#a7f3c0', 500); }
     if (st.streak && st.streak % 10 === 0) say(`🔥 ${st.streak} zaredom!`, COL.heard, 1200);
@@ -295,8 +308,10 @@
 
     if (P.mode === 'wait') {
       const g = P.groups[P.gi];
-      if (!g || P.pos < g.t - 0.75) return; // nota još nije blizu linije
+      if (!g) return;
       if (!hasOnset || P.onsetAge < 1) { P.okFrames = 0; return; }
+      // računa se samo pritisak kad je nota dodirnula dirke
+      if (P.onsetPos < g.t - (ONSET_LAT + WAIT_EARLY) / P.spb) { if (P.onsetAge === 1) early(g); return; }
       const ok = groupOk(a, g);
       P.okFrames = ok ? P.okFrames + 1 : 0;
       if (ok && P.okFrames >= 2) { accept(g); return; }
@@ -306,11 +321,11 @@
       }
     } else {
       if (!hasOnset || P.onsetAge < 1) return;
-      const winB = HIT_WIN / P.spb;
+      const winB = HIT_WIN / P.spb, earlyB = EARLY_WIN / P.spb;
       const cands = [];
-      for (let i = P.gi; i < P.groups.length && P.groups[i].t <= P.onsetPos + winB; i++) {
+      for (let i = P.gi; i < P.groups.length && P.groups[i].t <= P.onsetPos + earlyB; i++) {
         const g = P.groups[i];
-        if (!g.state && Math.abs(g.t - P.onsetPos) <= winB) cands.push(g);
+        if (!g.state && P.onsetPos >= g.t - earlyB && P.onsetPos <= g.t + winB) cands.push(g);
       }
       if (a) {
         for (const g of cands) {
@@ -326,8 +341,10 @@
       if (P.onsetAge === 3 && a) {
         const s = strongestNew(a);
         const near = P.groups.slice(Math.max(0, P.gi - 1), P.gi + 3).flatMap((g) => g.midis);
-        if (s && !harmonicOk(s.midi, near)) wrong(cands[0] || P.groups[P.gi], s.midi);
-        else P.consumed++; // dobra nota, ali ne u pravo vreme — ne računamo je
+        const nxt = P.groups[P.gi];
+        if (s && !harmonicOk(s.midi, near)) wrong(cands[0] || nxt, s.midi);
+        else if (!cands.length && nxt && P.onsetPos < nxt.t - earlyB) early(nxt); // dobra nota, ali pre dirki
+        else P.consumed++; // ne u pravo vreme — ne računamo je
         P.onsetAge = -1;
       }
     }
@@ -355,7 +372,6 @@
       P.pos = np;
       if (P.gi >= P.groups.length && P.pos >= Math.max(P.toBeat, lastNoteEnd())) finish();
     }
-    updateWindows(dt);
     draw();
     updateBar();
   }
@@ -366,34 +382,19 @@
     $('pProg').style.width = Math.max(0, Math.min(100, ((P.pos - P.fromBeat) / span) * 100)) + '%';
     const bar = Math.max(1, Math.floor(P.pos / P.bpb + 1e-6) + 1);
     const st = P.stats;
-    $('pInfo').textContent = `Takt ${bar} · ✔ ${st.hit}` + (P.mode === 'rhythm' ? ` · ✖ ${st.miss}` : '') + ` · pogrešno ${st.wrong}`;
+    $('pInfo').textContent = `Takt ${bar} · ✔ ${st.hit}` + (P.mode === 'rhythm' ? ` · ✖ ${st.miss}` : '') + ` · pogrešno ${st.wrong}` + (st.early ? ` · rano ${st.early}` : '');
   }
 
-  // ---- zum: prozor od bar 8 belih dirki, prati note sledeća 2 takta ----
-  function targetWindow(hand) {
-    const t0 = P.pos - 0.25, t1 = P.pos + 2 * P.bpb;
-    let lo = Infinity, hi = -Infinity;
-    for (const n of P.notes) {
-      if (n.h !== hand || n.t + n.d < t0 || n.t > t1) continue;
-      if (n.m < lo) lo = n.m;
-      if (n.m > hi) hi = n.m;
-    }
-    if (lo === Infinity) return P.win[hand] ? P.win[hand].target : hand === 'L' ? { a: 7, b: 14 } : { a: 14, b: 21 };
-    let a = Math.floor(whiteIdx(lo)) - 1, b = Math.ceil(whiteIdx(hi)) + 1;
+  // ---- fiksni prozor dirki: sve note izabranog dela + po jedna bela dirka sa strane, najmanje 8 belih ----
+  // (ne pomera se dok se svira — pomeranje je zbunjivalo)
+  function fixedWindow(notes) {
+    if (!notes.length) return { a: 14, b: 21 };
+    const ms = notes.map((n) => n.m);
+    let a = Math.floor(whiteIdx(Math.min(...ms))) - 1, b = Math.ceil(whiteIdx(Math.max(...ms))) + 1;
     while (b - a + 1 < 8) { if ((b - a) % 2) a--; else b++; }
     if (a < 0) { b -= a; a = 0; }
     if (b > WHITE.length - 1) { a -= b - (WHITE.length - 1); b = WHITE.length - 1; }
     return { a: Math.max(0, a), b };
-  }
-  function updateWindows(dt) {
-    for (const h of P.hands) {
-      const tgt = targetWindow(h);
-      const w = P.win[h] || (P.win[h] = { a: tgt.a, b: tgt.b });
-      w.target = tgt;
-      const k = Math.min(1, dt * 2.5);
-      w.a += (tgt.a - w.a) * k;
-      w.b += (tgt.b - w.b) * k;
-    }
   }
 
   // ---- canvas ----
@@ -426,12 +427,10 @@
     g2.fillStyle = '#e8e6f3'; g2.fillRect(mmX, mmY, mmW, mmH);
     g2.fillStyle = '#2b2b38';
     WHITE.forEach((m, i) => { if (i < WHITE.length - 1 && isBlack(m + 1)) g2.fillRect(mmX + (i + 1) * ww - ww * 0.3, mmY, ww * 0.6, mmH * 0.6); });
-    for (const h of P.hands) {
-      const w = P.win[h]; if (!w) continue;
-      g2.fillStyle = COL[h] + '66'; g2.strokeStyle = COL[h]; g2.lineWidth = 2;
+    { const w = P.win;
+      g2.fillStyle = '#4cc9f055'; g2.strokeStyle = '#4cc9f0'; g2.lineWidth = 2;
       g2.fillRect(mmX + w.a * ww, mmY, (w.b - w.a + 1) * ww, mmH);
-      g2.strokeRect(mmX + w.a * ww, mmY, (w.b - w.a + 1) * ww, mmH);
-    }
+      g2.strokeRect(mmX + w.a * ww, mmY, (w.b - w.a + 1) * ww, mmH); }
     g2.fillStyle = '#7b61ff';
     g2.beginPath(); g2.arc(mmX + (whiteIdx(60) + 0.5) * ww, mmY + mmH - 4, 2.5, 0, 7); g2.fill();
 
@@ -439,12 +438,9 @@
     const top = mmY + mmH + 10;
     const hitY = Math.round(top + (H - top) * 0.66);
     const keyH = H - hitY - 6;
-    const panes = P.hands.length === 2
-      ? [{ hand: 'L', x: 10, w: W / 2 - 18 }, { hand: 'R', x: W / 2 + 8, w: W / 2 - 18 }]
-      : [{ hand: P.hands[0], x: 10, w: W - 20 }];
     const curG = P.groups[P.gi];
     const heard = lastFrame && App.isListening() ? lastFrame.stable : new Set();
-    for (const p of panes) drawPane(p, top, hitY, keyH, curG, heard, now);
+    drawPane({ x: 10, w: W - 20 }, top, hitY, keyH, curG, heard, now);
 
     // odbrojavanje
     if (P.pos < P.fromBeat) {
@@ -469,7 +465,7 @@
   }
 
   function drawPane(p, top, hitY, keyH, curG, heard, now) {
-    const w = P.win[p.hand]; if (!w) return;
+    const w = P.win;
     const nW = w.b - w.a + 1, kw = p.w / nW, bw = kw * 0.6;
     const xOf = (m) => isBlack(m) ? p.x + (whiteIdx(m) + 0.5 - w.a) * kw - bw / 2 : p.x + (whiteIdx(m) - w.a) * kw;
     const widthOf = (m) => (isBlack(m) ? bw : kw);
@@ -494,12 +490,11 @@
 
     // note koje padaju
     for (const n of P.notes) {
-      if (n.h !== p.hand) continue;
       const y1 = yOf(n.t), y0 = yOf(n.t + n.d);
       if (y1 < top || y0 > hitY + 2) continue;
       const x = xOf(n.m), wd = widthOf(n.m), pad = isBlack(n.m) ? 1 : kw * 0.08;
       const isCur = curG && curG.notes.includes(n);
-      let fill = COL[p.hand];
+      let fill = COL[n.h];
       if (n.state === 1) fill = COL.good;
       else if (n.state === 2) fill = '#8a8aa0';
       g2.globalAlpha = n.state === 2 ? 0.5 : 1;
@@ -523,13 +518,13 @@
 
     // dirke
     const ky = hitY + 4, kh = keyH - 4;
-    const targetSet = new Set(curG ? curG.notes.filter((n) => n.h === p.hand).map((n) => n.m) : []);
+    const targetHand = new Map(curG ? curG.notes.map((n) => [n.m, n.h]) : []);
     const flashOf = (m) => { const f = P.flashes.find((x) => x.m === m); return f ? f.color : null; };
     const keyFill = (m, black) => {
       const fl = flashOf(m);
       if (fl) return fl;
       if (heard.has(m)) return COL.heard;
-      if (targetSet.has(m)) return black ? shade(COL[p.hand], -0.35) : shade(COL[p.hand], 0.45);
+      if (targetHand.has(m)) return black ? shade(COL[targetHand.get(m)], -0.35) : shade(COL[targetHand.get(m)], 0.45);
       return black ? '#1a1a24' : '#f4f2fb';
     };
     for (let i = Math.floor(w.a) - 1; i <= Math.ceil(w.b) + 1; i++) {
@@ -546,9 +541,9 @@
       rr(x, ky, bw, kh * 0.6, 4); g2.fillStyle = keyFill(m + 1, true); g2.fill();
     }
     g2.restore();
-    // ime ruke
-    g2.fillStyle = COL[p.hand]; g2.font = 'bold 12px system-ui'; g2.textAlign = 'right';
-    g2.fillText(p.hand === 'L' ? 'leva ruka' : 'desna ruka', p.x + p.w - 4, top + 14);
+    // legenda boja ruku
+    g2.font = 'bold 12px system-ui'; g2.textAlign = 'right';
+    P.hands.slice().reverse().forEach((h, i) => { g2.fillStyle = COL[h]; g2.fillText(h === 'L' ? 'leva ruka' : 'desna ruka', p.x + p.w - 4 - i * 80, top + 14); });
   }
   function shade(hex, amt) {
     const n = parseInt(hex.slice(1), 16);
@@ -564,7 +559,7 @@
     const score = P.mode === 'wait' ? st.firstTry / total : (st.perfect + 0.7 * st.good) / total;
     const stars = score >= 0.9 ? 3 : score >= 0.7 ? 2 : score >= 0.4 ? 1 : 0;
     const hard = Object.entries(P.bars)
-      .map(([b, s]) => ({ b: +b, w: s.wrong * 2 + s.miss * 2 + (P.mode === 'wait' ? Math.max(0, s.waitMs - 1500) / 1000 : 0) }))
+      .map(([b, s]) => ({ b: +b, w: s.wrong * 2 + s.miss * 2 + (s.early || 0) + (P.mode === 'wait' ? Math.max(0, s.waitMs - 1500) / 1000 : 0) }))
       .filter((x) => x.w >= 1).sort((a, b) => b.w - a.w).slice(0, 3).map((x) => x.b).sort((a, b) => a - b);
     const secs = Math.round((Date.now() - P.startedAt) / 1000);
     Log.add('song_end', { title: P.song.title, mode: P.mode, hands: P.hands.join(''), tempo: P.tempo, score: +score.toFixed(3), stats: st, hardBars: hard, secs, bars: P.bars });

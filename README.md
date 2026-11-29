@@ -4,11 +4,12 @@ Aplikacija za vežbanje klavira na tabletu: sluša Casio CTK-240 (49 dirki) prek
 
 ## Ekrani
 - **🎵 Pesme** — biblioteka, uvoz pesama i sviranje sa notama koje padaju na dirke
-  - ruka: desna / leva / obe (za obe: dva prozora, svaka ruka svoju oktavu)
-  - **⏳ Čekaj me**: nota stane na liniji dok je ne odsvira (učenje)
+  - ruka: desna / leva / obe (jedna klavijatura, boja note = ruka)
+  - nota se računa tek kad dodirne dirke; raniji pritisak se ne broji („Rano“)
+  - **⏳ Čekaj me**: nota stane na dirkama dok je ne odsvira (učenje)
   - **🎵 U ritmu**: note idu u tempu, ocena savršeno / dobro / promašaj
   - tempo 40–120 %, izbor dela pesme, ponavljanje dela
-  - zum prati note (najmanje 8 belih dirki), mala mapa pokazuje gde su ruke na Casiju
+  - prikazane dirke su fiksne (opseg izabranog dela, najmanje 8 belih), mala mapa pokazuje gde su na Casiju
   - prstored u notama, pogrešna dirka zatreperi crveno, na kraju zvezdice i najteži taktovi
 - **🎯 Vežbe** — test slušanja (nota/akord) i izazovi
 
